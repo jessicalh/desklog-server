@@ -229,9 +229,27 @@ class ProcessManager:
                     "timestamp": datetime.now().isoformat()
                 }
             
-            # Start the Rust server
+            # Start the Rust server using release binary for better performance
+            release_binary = os.path.join(parent_dir, "target", "release", "desklog-server")
+
+            # Build release binary if not exists
+            if not os.path.exists(release_binary):
+                build_result = subprocess.run(
+                    ["cargo", "build", "--release"],
+                    cwd=parent_dir,
+                    capture_output=True,
+                    text=True,
+                    timeout=60
+                )
+                if build_result.returncode != 0:
+                    return {
+                        "status": "error",
+                        "error": f"Failed to build release binary: {build_result.stderr}",
+                        "timestamp": datetime.now().isoformat()
+                    }
+
             self.rust_server_process = subprocess.Popen(
-                ["cargo", "run"],
+                [release_binary],
                 cwd=parent_dir,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

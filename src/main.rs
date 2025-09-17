@@ -97,9 +97,25 @@ impl PerformanceMetrics {
     fn log_stats(&self) {
         let udp_count = self.udp_packets_received.load(Ordering::Relaxed);
         let ws_count = self.websocket_messages_received.load(Ordering::Relaxed);
+        let http_count = self.http_messages_received.load(Ordering::Relaxed);
+        let total_count = self.total_messages_processed.load(Ordering::Relaxed);
         let bytes_count = self.total_bytes_processed.load(Ordering::Relaxed);
-        log_stats!(info, "Performance stats: UDP packets: {}, WebSocket messages: {}, Total bytes: {}", 
-              udp_count, ws_count, bytes_count);
+
+        // Calculate rate if we have previous report data
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let last_time = self.last_report_time.swap(now, Ordering::Relaxed);
+        let last_messages = self.last_report_messages.swap(total_count, Ordering::Relaxed);
+
+        let time_diff = now.saturating_sub(last_time);
+        let msg_diff = total_count.saturating_sub(last_messages);
+        let rate = if time_diff > 0 { msg_diff / time_diff } else { 0 };
+
+        log_stats!(info, "Performance stats: UDP: {}, WebSocket: {}, HTTP: {}, Total: {} ({} msg/s), Bytes: {}",
+              udp_count, ws_count, http_count, total_count, rate, bytes_count);
     }
 }
 
@@ -580,18 +596,22 @@ fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
         ServerMessage::Http(data) => {
             // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
             log_processor!(debug, "Processing HTTP message: {}", data);
+            metrics.http_messages_received.fetch_add(1, Ordering::Relaxed);
+            metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
         }
         ServerMessage::WebSocket(data) => {
             // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
             log_processor!(debug, "Processing WebSocket message: {}", data);
             metrics.websocket_messages_received.fetch_add(1, Ordering::Relaxed);
+            metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
         }
         ServerMessage::Udp(data) => {
             // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
             log_processor!(debug, "Processing UDP message: {} bytes", data.len());
             metrics.udp_packets_received.fetch_add(1, Ordering::Relaxed);
+            metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
         }
     }
