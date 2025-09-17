@@ -1,0 +1,469 @@
+{% extends "base.html" %}
+
+{% block page_title %}Log Search{% endblock %}
+{% block page_subtitle %}Search and filter server logs from the database{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        🔍 Server Log Search
+    </div>
+    <div class="card-body">
+        <div class="search-form">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>Start Date:</label>
+                        <input type="date" id="start-date" class="form-control">
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>Start Time:</label>
+                        <input type="time" id="start-time" class="form-control" step="1">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>End Date:</label>
+                        <input type="date" id="end-date" class="form-control">
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="form-group">
+                        <label>End Time:</label>
+                        <input type="time" id="end-time" class="form-control" step="1">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="row">
+                <div class="col-md-4">
+                    <div class="form-group">
+                        <label>Log Level:</label>
+                        <select id="log-level" class="form-control">
+                            <option value="">All Levels</option>
+                            <option value="trace">Trace</option>
+                            <option value="debug">Debug</option>
+                            <option value="info">Info</option>
+                            <option value="warn">Warn</option>
+                            <option value="error">Error</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="col-md-8">
+                    <div class="form-group">
+                        <label>Search Text:</label>
+                        <input type="text" id="search-text" class="form-control" placeholder="Enter text to search for in log content...">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="search-buttons">
+                <button class="button" onclick="searchLogs()">Search Logs</button>
+                <button class="button secondary" onclick="clearSearch()">Clear</button>
+                <button class="button secondary" onclick="loadRecentLogs()">Show Recent (100)</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        Search Results
+        <div style="float: right;">
+            <span id="results-info" style="font-size: 14px; color: #666;"></span>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="search-results" class="log-results">
+            <div class="loading-message">Loading recent logs...</div>
+        </div>
+        
+        <div class="pagination-controls" id="pagination-controls" style="display: none;">
+            <button class="button secondary" onclick="loadPreviousPage()" id="prev-btn">Previous</button>
+            <span id="page-info" style="margin: 0 15px;"></span>
+            <button class="button secondary" onclick="loadNextPage()" id="next-btn">Next</button>
+        </div>
+    </div>
+</div>
+
+<style>
+.search-form {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 6px;
+    border: 1px solid #e9ecef;
+    margin-bottom: 20px;
+}
+
+.row {
+    display: flex;
+    margin-bottom: 15px;
+    gap: 15px;
+}
+
+.col-md-6 {
+    flex: 1;
+}
+
+.form-group {
+    margin-bottom: 15px;
+}
+
+.form-group label {
+    display: block;
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 5px;
+}
+
+.form-control {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    background: white;
+    font-size: 14px;
+}
+
+.checkbox-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.checkbox-group label {
+    display: flex;
+    align-items: center;
+    font-weight: normal;
+    margin-bottom: 0;
+    cursor: pointer;
+}
+
+.checkbox-group input[type="checkbox"] {
+    margin-right: 5px;
+    width: auto;
+}
+
+.search-buttons {
+    text-align: center;
+    margin-top: 20px;
+}
+
+.search-buttons .button {
+    margin: 0 5px;
+}
+
+.log-results {
+    max-height: 600px;
+    overflow-y: auto;
+    background: #1e1e1e;
+    color: #ffffff;
+    font-family: monospace;
+    font-size: 12px;
+    padding: 15px;
+    border-radius: 6px;
+    border: 1px solid #dee2e6;
+}
+
+.log-entry {
+    margin-bottom: 4px;
+    padding: 2px 0;
+    border-bottom: 1px solid #333;
+    line-height: 1.4;
+}
+
+.log-entry:hover {
+    background: #2a2a2a;
+}
+
+.log-timestamp {
+    color: #888;
+    font-weight: normal;
+}
+
+.log-level {
+    font-weight: bold;
+    padding: 1px 4px;
+    border-radius: 2px;
+    font-size: 10px;
+    margin: 0 4px;
+}
+
+.log-level-error {
+    background: #dc3545;
+    color: white;
+}
+
+.log-level-warn {
+    background: #ffc107;
+    color: black;
+}
+
+.log-level-info {
+    background: #17a2b8;
+    color: white;
+}
+
+.log-level-debug {
+    background: #28a745;
+    color: white;
+}
+
+.log-level-trace {
+    background: #6f42c1;
+    color: white;
+}
+
+.log-stream {
+    color: #42a5f5;
+    font-size: 10px;
+    margin-right: 4px;
+}
+
+.log-content {
+    color: #ffffff;
+}
+
+.loading-message {
+    color: #888;
+    text-align: center;
+    padding: 20px;
+    font-style: italic;
+}
+
+.no-results {
+    color: #888;
+    text-align: center;
+    padding: 20px;
+}
+
+.pagination-controls {
+    text-align: center;
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid #dee2e6;
+}
+
+.pagination-controls button {
+    margin: 0 5px;
+}
+
+#page-info {
+    color: #6c757d;
+    font-size: 14px;
+}
+</style>
+
+<script>
+let currentPage = 1;
+let totalResults = 0;
+const pageSize = 50;
+let lastSearchParams = null;
+
+// Initialize date inputs with reasonable defaults
+document.addEventListener('DOMContentLoaded', function() {
+    // Set default end date/time to now
+    const now = new Date();
+    const today = now.toISOString().split('T')[0];
+    const currentTime = now.toTimeString().slice(0, 8);
+    
+    document.getElementById('end-date').value = today;
+    document.getElementById('end-time').value = currentTime;
+    
+    // Set default start date to 1 day ago, start time to 00:00:00
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayDate = yesterday.toISOString().split('T')[0];
+    
+    document.getElementById('start-date').value = yesterdayDate;
+    document.getElementById('start-time').value = '00:00:00';
+    
+    // Load recent logs on page load
+    loadRecentLogs();
+});
+
+function getSelectedLogLevel() {
+    const logLevel = document.getElementById('log-level').value;
+    return logLevel ? [logLevel] : [];
+}
+
+function buildSearchParams() {
+    const startDate = document.getElementById('start-date').value;
+    const startTime = document.getElementById('start-time').value;
+    const endDate = document.getElementById('end-date').value;
+    const endTime = document.getElementById('end-time').value;
+    const searchText = document.getElementById('search-text').value.trim();
+    const logLevels = getSelectedLogLevel();
+    
+    const params = new URLSearchParams();
+    
+    if (startDate && startTime) {
+        params.append('start_datetime', `${startDate} ${startTime}`);
+    }
+    
+    if (endDate && endTime) {
+        params.append('end_datetime', `${endDate} ${endTime}`);
+    }
+    
+    if (searchText) {
+        params.append('search_text', searchText);
+    }
+    
+    if (logLevels.length > 0) {
+        params.append('log_levels', logLevels.join(','));
+    }
+    
+    params.append('limit', pageSize.toString());
+    params.append('offset', ((currentPage - 1) * pageSize).toString());
+    
+    return params;
+}
+
+async function searchLogs() {
+    currentPage = 1;
+    await performSearch();
+}
+
+async function performSearch() {
+    const resultsDiv = document.getElementById('search-results');
+    const resultsInfo = document.getElementById('results-info');
+    
+    resultsDiv.innerHTML = '<div class="loading-message">Searching logs...</div>';
+    resultsInfo.textContent = '';
+    
+    try {
+        const params = buildSearchParams();
+        lastSearchParams = params;
+        
+        const response = await fetch(`/api/logs/search?${params}`);
+        const data = await response.json();
+        
+        if (response.ok) {
+            totalResults = data.total_count;
+            displaySearchResults(data.results, data.total_count);
+            updatePaginationControls();
+        } else {
+            resultsDiv.innerHTML = `<div class="no-results">Error: ${data.error || 'Search failed'}</div>`;
+        }
+    } catch (error) {
+        console.error('Search error:', error);
+        resultsDiv.innerHTML = '<div class="no-results">Network error occurred</div>';
+    }
+}
+
+function displaySearchResults(results, totalCount) {
+    const resultsDiv = document.getElementById('search-results');
+    const resultsInfo = document.getElementById('results-info');
+    
+    if (results.length === 0) {
+        resultsDiv.innerHTML = '<div class="no-results">No logs found matching your criteria</div>';
+        resultsInfo.textContent = 'No results';
+        return;
+    }
+    
+    let html = '';
+    results.forEach(log => {
+        const timestamp = new Date(log.datetime).toLocaleString();
+        const levelClass = `log-level-${log.log_level}`;
+        const streamBadge = log.stream === 'stderr' ? '[ERR]' : '[OUT]';
+        
+        html += `
+            <div class="log-entry">
+                <span class="log-timestamp">[${timestamp}]</span>
+                <span class="log-stream">${streamBadge}</span>
+                <span class="log-level ${levelClass}">${log.log_level.toUpperCase()}</span>
+                <span class="log-content">${escapeHtml(log.log_content)}</span>
+            </div>
+        `;
+    });
+    
+    resultsDiv.innerHTML = html;
+    
+    const startItem = (currentPage - 1) * pageSize + 1;
+    const endItem = Math.min(currentPage * pageSize, totalCount);
+    resultsInfo.textContent = `Showing ${startItem}-${endItem} of ${totalCount} results`;
+}
+
+async function loadRecentLogs() {
+    const resultsDiv = document.getElementById('search-results');
+    const resultsInfo = document.getElementById('results-info');
+    
+    resultsDiv.innerHTML = '<div class="loading-message">Loading recent logs...</div>';
+    resultsInfo.textContent = '';
+    
+    try {
+        const response = await fetch('/api/logs/recent?limit=100');
+        const data = await response.json();
+        
+        if (response.ok) {
+            displaySearchResults(data.results, data.results.length);
+            resultsInfo.textContent = `Showing ${data.results.length} most recent logs`;
+            
+            // Hide pagination for recent logs
+            document.getElementById('pagination-controls').style.display = 'none';
+        } else {
+            resultsDiv.innerHTML = `<div class="no-results">Error: ${data.error || 'Failed to load recent logs'}</div>`;
+        }
+    } catch (error) {
+        console.error('Error loading recent logs:', error);
+        resultsDiv.innerHTML = '<div class="no-results">Network error occurred</div>';
+    }
+}
+
+function clearSearch() {
+    document.getElementById('start-date').value = '';
+    document.getElementById('start-time').value = '';
+    document.getElementById('end-date').value = '';
+    document.getElementById('end-time').value = '';
+    document.getElementById('search-text').value = '';
+    document.getElementById('log-level').value = '';
+    
+    document.getElementById('search-results').innerHTML = '<div class="loading-message">Search cleared</div>';
+    document.getElementById('results-info').textContent = '';
+    document.getElementById('pagination-controls').style.display = 'none';
+}
+
+async function loadNextPage() {
+    if ((currentPage * pageSize) < totalResults) {
+        currentPage++;
+        await performSearch();
+    }
+}
+
+async function loadPreviousPage() {
+    if (currentPage > 1) {
+        currentPage--;
+        await performSearch();
+    }
+}
+
+function updatePaginationControls() {
+    const paginationDiv = document.getElementById('pagination-controls');
+    const pageInfo = document.getElementById('page-info');
+    const prevBtn = document.getElementById('prev-btn');
+    const nextBtn = document.getElementById('next-btn');
+    
+    if (totalResults > pageSize) {
+        paginationDiv.style.display = 'block';
+        
+        const totalPages = Math.ceil(totalResults / pageSize);
+        pageInfo.textContent = `Page ${currentPage} of ${totalPages}`;
+        
+        prevBtn.disabled = currentPage <= 1;
+        nextBtn.disabled = currentPage >= totalPages;
+    } else {
+        paginationDiv.style.display = 'none';
+    }
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+</script>
+{% endblock %}

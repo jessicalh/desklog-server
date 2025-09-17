@@ -1,0 +1,29 @@
+[package]
+name = "desklog-server"
+version = "0.1.0"
+edition = "2021"
+description = "A concurrent desklog server application with HTTP, WebSocket, and UDP servers using shared channel processing"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/example/desklog-server"
+keywords = ["server", "websocket", "udp", "http", "tokio"]
+categories = ["network-programming", "web-programming::http-server"]
+
+[dependencies]
+tokio = { version = "1.0", features = ["full", "signal"] }
+axum = { version = "0.7", features = ["ws"] }
+tower = "0.4"
+tower-http = { version = "0.5", features = ["cors"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+config = "0.14"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "registry", "fmt"] }
+tracing-appender = "0.2"
+syslog-tracing = "0.3"
+parking_lot = "0.12"
+flume = "0.11"
+socket2 = "0.5"
+num_cpus = "1.0"
+futures = "0.3"
+libc = "0.2"

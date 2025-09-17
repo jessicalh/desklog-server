@@ -1,0 +1,41 @@
+{
+  "name": "desklog-sdk",
+  "version": "1.0.0",
+  "description": "Lightweight JavaScript SDK for Desklog Server communication",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "keywords": [
+    "desklog",
+    "sdk",
+    "websocket",
+    "udp",
+    "http",
+    "lightweight"
+  ],
+  "author": "Desklog Team",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.14.2"
+  },
+  "peerDependencies": {
+    "ws": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "browser": {
+    "dgram": false,
+    "ws": false
+  },
+  "exports": {
+    ".": {
+      "import": "./index.js",
+      "require": "./index.cjs"
+    },
+    "./browser": "./browser.js",
+    "./node": "./node.js"
+  }
+}

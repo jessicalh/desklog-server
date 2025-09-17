@@ -1,0 +1,496 @@
+{% extends "base.html" %}
+
+{% block page_title %}Configuration Management{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                🎛️ Configuration Scenarios
+            </div>
+            <div class="card-body">
+                <p>Apply predefined or custom logging configurations to test different scenarios.</p>
+                
+                <div class="form-group">
+                    <label>Available Scenarios:</label>
+                    <select id="scenario-select" class="form-control">
+                        <option value="">Loading scenarios...</option>
+                    </select>
+                </div>
+                
+                <div class="button-group">
+                    <button id="apply-scenario-btn" class="button">Apply Scenario</button>
+                    <button id="restore-config-btn" class="button secondary">Restore Original</button>
+                </div>
+                
+                <div id="scenario-status" class="status-message" style="display: none;"></div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header">
+                📊 Current Configuration Status
+            </div>
+            <div class="card-body">
+                <div id="config-status">
+                    <div class="loading">Loading configuration status...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                🔧 Quick Logging Controls
+            </div>
+            <div class="card-body">
+                <p>Quickly adjust logging levels for different components:</p>
+                
+                <div class="component-controls">
+                    <div class="component-control">
+                        <label>HTTP Server:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="http-enabled" checked> Enabled
+                            <select id="http-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>WebSocket:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="websocket-enabled" checked> Enabled
+                            <select id="websocket-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>UDP Server:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="udp-enabled" checked> Enabled
+                            <select id="udp-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>Message Processor:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="processor-enabled" checked> Enabled
+                            <select id="processor-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>Statistics:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="stats-enabled" checked> Enabled
+                            <select id="stats-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>Configuration:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="config-enabled" checked> Enabled
+                            <select id="config-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug" selected>Debug</option>
+                                <option value="info">Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="component-control">
+                        <label>Shutdown:</label>
+                        <div class="control-group">
+                            <input type="checkbox" id="shutdown-enabled" checked> Enabled
+                            <select id="shutdown-level">
+                                <option value="trace">Trace</option>
+                                <option value="debug">Debug</option>
+                                <option value="info" selected>Info</option>
+                                <option value="warn">Warn</option>
+                                <option value="error">Error</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="button-group">
+                    <button id="apply-components-btn" class="button">Apply Component Settings</button>
+                    <button id="preset-debug-btn" class="button secondary">All Debug</button>
+                    <button id="preset-minimal-btn" class="button secondary">Minimal</button>
+                </div>
+                
+                <div id="component-status" class="status-message" style="display: none;"></div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <div class="card-header">
+                🔍 Configuration Preview
+            </div>
+            <div class="card-body">
+                <div id="config-preview">
+                    <div class="loading">Loading configuration preview...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.component-controls {
+    margin-bottom: 20px;
+}
+
+.component-control {
+    margin-bottom: 15px;
+    padding: 10px;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    background: #f8f9fa;
+}
+
+.component-control label {
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 5px;
+    display: block;
+}
+
+.control-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.control-group input[type="checkbox"] {
+    margin-right: 5px;
+}
+
+.control-group select {
+    padding: 5px 10px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    background: white;
+}
+
+.status-message {
+    margin-top: 15px;
+    padding: 10px;
+    border-radius: 6px;
+    font-weight: 500;
+}
+
+.status-message.success {
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+    background: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+.status-message.info {
+    background: #d1ecf1;
+    color: #0c5460;
+    border: 1px solid #bee5eb;
+}
+
+.loading {
+    color: #6c757d;
+    font-style: italic;
+}
+
+.config-info {
+    background: #f8f9fa;
+    padding: 15px;
+    border-radius: 6px;
+    border: 1px solid #e9ecef;
+    font-family: monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+}
+
+.active-scenario {
+    background: #e7f3ff;
+    padding: 10px;
+    border-radius: 6px;
+    border: 1px solid #007bff;
+    margin-bottom: 15px;
+}
+
+.button-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+.form-control {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    background: white;
+    margin-bottom: 15px;
+}
+</style>
+
+<script>
+let scenarios = [];
+let currentConfig = null;
+
+// Load scenarios and config on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadScenarios();
+    loadCurrentConfig();
+    
+    // Set up event listeners
+    document.getElementById('apply-scenario-btn').addEventListener('click', applySelectedScenario);
+    document.getElementById('restore-config-btn').addEventListener('click', restoreOriginalConfig);
+    document.getElementById('apply-components-btn').addEventListener('click', applyComponentSettings);
+    document.getElementById('preset-debug-btn').addEventListener('click', () => setPreset('debug'));
+    document.getElementById('preset-minimal-btn').addEventListener('click', () => setPreset('minimal'));
+    
+    // Auto-refresh configuration status
+    setInterval(loadCurrentConfig, 5000);
+});
+
+async function loadScenarios() {
+    try {
+        const response = await fetch('/api/config/scenarios');
+        const data = await response.json();
+        
+        scenarios = data.scenarios;
+        const select = document.getElementById('scenario-select');
+        select.innerHTML = '<option value="">Select a scenario...</option>';
+        
+        data.scenarios.forEach(scenario => {
+            const option = document.createElement('option');
+            option.value = scenario;
+            option.textContent = scenario;
+            if (scenario === data.current_scenario) {
+                option.selected = true;
+            }
+            select.appendChild(option);
+        });
+        
+    } catch (error) {
+        console.error('Error loading scenarios:', error);
+        showStatus('scenario-status', 'Failed to load scenarios', 'error');
+    }
+}
+
+async function loadCurrentConfig() {
+    try {
+        const response = await fetch('/api/config/current');
+        const data = await response.json();
+        
+        currentConfig = data.config;
+        updateConfigStatus(data);
+        updateConfigPreview(data.config);
+        updateComponentControls(data.config.logging.components);
+        
+    } catch (error) {
+        console.error('Error loading current config:', error);
+        document.getElementById('config-status').innerHTML = '<div class="error">Failed to load configuration</div>';
+    }
+}
+
+function updateConfigStatus(data) {
+    const statusDiv = document.getElementById('config-status');
+    
+    let statusHtml = '';
+    if (data.active_scenario) {
+        statusHtml += `<div class="active-scenario">
+            <strong>Active Scenario:</strong> ${data.active_scenario}
+        </div>`;
+    }
+    
+    statusHtml += `
+        <div class="config-info">
+Global Log Level: ${data.config.logging.level}
+Format: ${data.config.logging.format}
+Async Logging: ${data.config.logging.async_logging}
+
+Enabled Components:
+${Object.entries(data.config.logging.components)
+    .filter(([name, config]) => config.enabled)
+    .map(([name, config]) => `  • ${name}: ${config.level}`)
+    .join('\n')}
+
+Outputs Configured: ${Object.keys(data.config.logging.outputs).length}
+Filter Rules: ${data.config.logging.filters.length}
+        </div>
+    `;
+    
+    statusDiv.innerHTML = statusHtml;
+}
+
+function updateConfigPreview(config) {
+    const previewDiv = document.getElementById('config-preview');
+    previewDiv.innerHTML = `<div class="config-info">${JSON.stringify(config.logging, null, 2)}</div>`;
+}
+
+function updateComponentControls(components) {
+    Object.entries(components).forEach(([name, config]) => {
+        const enabledCheckbox = document.getElementById(`${name}-enabled`);
+        const levelSelect = document.getElementById(`${name}-level`);
+        
+        if (enabledCheckbox) enabledCheckbox.checked = config.enabled;
+        if (levelSelect) levelSelect.value = config.level;
+    });
+}
+
+async function applySelectedScenario() {
+    const scenario = document.getElementById('scenario-select').value;
+    if (!scenario) {
+        showStatus('scenario-status', 'Please select a scenario', 'error');
+        return;
+    }
+    
+    showStatus('scenario-status', 'Applying scenario...', 'info');
+    
+    try {
+        const response = await fetch('/api/config/apply-scenario', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scenario_name: scenario })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showStatus('scenario-status', `Applied scenario: ${scenario}`, 'success');
+            loadCurrentConfig();
+        } else {
+            showStatus('scenario-status', data.message || 'Failed to apply scenario', 'error');
+        }
+    } catch (error) {
+        console.error('Error applying scenario:', error);
+        showStatus('scenario-status', 'Network error applying scenario', 'error');
+    }
+}
+
+async function restoreOriginalConfig() {
+    showStatus('scenario-status', 'Restoring original configuration...', 'info');
+    
+    try {
+        const response = await fetch('/api/config/restore', { method: 'POST' });
+        const data = await response.json();
+        
+        if (response.ok) {
+            showStatus('scenario-status', 'Restored original configuration', 'success');
+            loadCurrentConfig();
+            loadScenarios(); // Reload to clear current scenario
+        } else {
+            showStatus('scenario-status', data.message || 'Failed to restore configuration', 'error');
+        }
+    } catch (error) {
+        console.error('Error restoring config:', error);
+        showStatus('scenario-status', 'Network error restoring configuration', 'error');
+    }
+}
+
+async function applyComponentSettings() {
+    const components = {};
+    
+    ['http', 'websocket', 'udp', 'processor', 'stats', 'config', 'shutdown'].forEach(name => {
+        const enabled = document.getElementById(`${name}-enabled`).checked;
+        const level = document.getElementById(`${name}-level`).value;
+        
+        components[name] = { enabled, level };
+    });
+    
+    showStatus('component-status', 'Applying component settings...', 'info');
+    
+    try {
+        const response = await fetch('/api/config/logging/components', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ components })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showStatus('component-status', 'Applied component settings', 'success');
+            loadCurrentConfig();
+        } else {
+            showStatus('component-status', data.message || 'Failed to apply settings', 'error');
+        }
+    } catch (error) {
+        console.error('Error applying component settings:', error);
+        showStatus('component-status', 'Network error applying settings', 'error');
+    }
+}
+
+function setPreset(preset) {
+    if (preset === 'debug') {
+        ['http', 'websocket', 'udp', 'processor', 'stats', 'config', 'shutdown'].forEach(name => {
+            document.getElementById(`${name}-enabled`).checked = true;
+            document.getElementById(`${name}-level`).value = 'debug';
+        });
+    } else if (preset === 'minimal') {
+        ['http', 'websocket', 'udp', 'processor', 'stats'].forEach(name => {
+            document.getElementById(`${name}-enabled`).checked = false;
+        });
+        document.getElementById('config-enabled').checked = true;
+        document.getElementById('config-level').value = 'error';
+        document.getElementById('shutdown-enabled').checked = true;
+        document.getElementById('shutdown-level').value = 'warn';
+    }
+}
+
+function showStatus(elementId, message, type) {
+    const statusDiv = document.getElementById(elementId);
+    statusDiv.textContent = message;
+    statusDiv.className = `status-message ${type}`;
+    statusDiv.style.display = 'block';
+    
+    // Auto-hide after 5 seconds for success messages
+    if (type === 'success') {
+        setTimeout(() => {
+            statusDiv.style.display = 'none';
+        }, 5000);
+    }
+}
+</script>
+{% endblock %}

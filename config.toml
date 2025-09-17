@@ -1,0 +1,130 @@
+# Desklog Server Configuration
+
+[server]
+version = "1.0.0"
+
+# Logging Configuration
+[logging]
+# Global logging settings
+level = "info"                    # trace, debug, info, warn, error
+format = "structured"             # structured, compact, pretty
+async_logging = true
+buffer_size = 8192
+timestamp_format = "rfc3339"      # rfc3339, unix, custom
+
+# Component-based logging control (bitmasked)
+[logging.components]
+[logging.components.http]
+enabled = true
+level = "info"
+targets = ["stdout"]
+
+[logging.components.websocket]
+enabled = true
+level = "info"
+targets = ["stdout"]
+
+[logging.components.udp]
+enabled = true  
+level = "info"
+targets = ["stdout"]
+
+[logging.components.processor]
+enabled = true
+level = "info"
+targets = ["stdout"]
+
+[logging.components.stats]
+enabled = true
+level = "info"
+targets = ["stdout"]
+
+[logging.components.config]
+enabled = true
+level = "debug"
+targets = ["stdout"]
+
+[logging.components.shutdown]
+enabled = true
+level = "info"
+targets = ["stdout"]
+
+# Output targets configuration
+[logging.outputs]
+[logging.outputs.stdout]
+type = "console"
+format = "compact"
+color = true
+show_target = true
+show_thread_ids = true
+show_thread_names = true
+show_file = true
+show_line_number = true
+
+[logging.outputs.file]
+type = "file"
+path = "./logs/desklog.log"
+format = "json"
+rotation = "daily"
+max_size = "100MB"
+max_files = 7
+
+[logging.outputs.debug_file]
+type = "file" 
+path = "./logs/debug.log"
+format = "pretty"
+rotation = "hourly"
+max_size = "50MB"
+max_files = 24
+
+# Production syslog output (disabled by default for development)
+# [logging.outputs.syslog]
+# type = "syslog"
+# facility = "daemon"
+# identity = "desklog-server"
+
+# Production file logging (disabled by default for development)
+# [logging.outputs.production_file]
+# type = "file"
+# path = "/var/log/desklog-server.log"
+# rotation = "daily"
+# max_files = 7
+
+# Advanced filtering rules
+[[logging.filters]]
+component = "http"
+level = "debug"
+pattern = "performance.*"
+action = "allow"
+
+[[logging.filters]]
+component = "*"
+level = "trace"
+pattern = ".*"
+action = "deny"
+
+[http]
+bind_ip = "127.0.0.1"
+port = 3000
+request_timeout_ms = 30000
+shutdown_timeout_ms = 10000
+
+[websocket]
+# WebSocket runs on the same server as HTTP
+ping_interval_ms = 30000
+connection_timeout_ms = 300000
+max_message_size = 65536
+
+[udp]
+bind_ip = "127.0.0.1"
+port = 3001
+buffer_size = 65536
+socket_timeout_ms = 5000
+# Performance settings
+multi_socket_enabled = true
+sockets_per_core = 1
+
+[shutdown]
+# Graceful shutdown configuration
+graceful_shutdown_timeout_ms = 30000
+force_shutdown_timeout_ms = 10000

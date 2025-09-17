@@ -1,0 +1,49 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+*.pdb
+
+# Backup directories
+/backup-*/
+/config_backups/
+
+# Log files
+*.log
+/logs/
+/messages/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+*.egg-info/
+.ruff_cache/
+
+# Test artifacts
+/test-framework/test_framework_logs.db
+/test-framework/test_framework_logs.db-journal
+/test-framework/framework.log
+/test-framework/test_run.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude artifacts
+.claude/
+
+# Temporary files
+/tmp/
+*.tmp
+logmsg.json

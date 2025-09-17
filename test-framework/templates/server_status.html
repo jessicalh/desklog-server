@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+
+{% block title %}Server Status - Desklog Test Framework{% endblock %}
+{% block page_title %}Server Status{% endblock %}
+{% block page_subtitle %}Detailed monitoring and performance metrics{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">Current Status</div>
+    
+    <div style="display: flex; align-items: center; margin-bottom: 20px;">
+        <span id="status-indicator" class="status loading">Loading...</span>
+        <button class="button secondary" onclick="refreshAll()" style="margin-left: auto;">Refresh All</button>
+    </div>
+    
+    <div id="status-details" style="background: #f8f9fa; padding: 16px; border-radius: 6px; border-left: 4px solid #007bff;">
+        <div style="color: #6c757d;">Loading server status...</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Performance Metrics</div>
+    <div id="performance-metrics" class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-value" id="cpu-percent">--</div>
+            <div class="metric-label">CPU Usage</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="memory-mb">--</div>
+            <div class="metric-label">Memory (MB)</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="thread-count">--</div>
+            <div class="metric-label">Active Threads</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="uptime-value">--</div>
+            <div class="metric-label">Uptime</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Server Configuration</div>
+    <div id="server-config" style="background: #f8f9fa; padding: 16px; border-radius: 6px;">
+        <div style="color: #6c757d;">Loading configuration...</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Connection Tests</div>
+    <div style="margin-bottom: 16px;">
+        <button class="button" onclick="testHttpEndpoint()">Test HTTP</button>
+        <button class="button" onclick="testWebSocket()">Test WebSocket</button>
+        <button class="button" onclick="testUdp()">Test UDP</button>
+    </div>
+    <div id="test-results" style="background: #f8f9fa; padding: 16px; border-radius: 6px; min-height: 120px;">
+        <div style="color: #6c757d;">Click buttons above to test server endpoints</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        Server Activity Logs
+        <div style="float: right;">
+            <button class="button secondary" onclick="clearLogs()" style="font-size: 12px; padding: 4px 8px;">Clear Logs</button>
+            <button class="button secondary" onclick="toggleAutoRefresh()" id="auto-refresh-btn" style="font-size: 12px; padding: 4px 8px;">Auto-Refresh: ON</button>
+        </div>
+    </div>
+    <div id="server-logs" class="activity-log" style="height: 300px; font-family: monospace; font-size: 12px; background: #1e1e1e; color: #ffffff; overflow-y: auto; white-space: pre-wrap; padding: 10px;">
+        <div style="color: #888;">Waiting for server logs...</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let lastKnownStatus = null;
+    let isAutoRefreshEnabled = true;
+    let logRefreshInterval = null;
+    
+    function logStatus(message) {
+        // Keep for backwards compatibility with test functions
+        console.log(message);
+    }
+    
+    function formatLogLevel(level) {
+        const colors = {
+            'error': '#ff6b6b',
+            'warn': '#ffa726',
+            'info': '#42a5f5',
+            'debug': '#66bb6a',
+            'trace': '#ab47bc'
+        };
+        return colors[level] || '#ffffff';
+    }
+    
+    async function refreshServerLogs(isInitialLoad = false) {
+        if (!isAutoRefreshEnabled) return;
+        
+        const status = await getCurrentServerStatus();
+        if (status !== 'running') {
+            // Server not running, don't fetch logs
+            const logsDiv = document.getElementById('server-logs');
+            if (!logsDiv.textContent.includes('Server not running')) {
+                const refreshIndicator = isInitialLoad ? 
+                    '<div style="color: #666; font-style: italic;">[display refreshed]</div>' : '';
+                logsDiv.innerHTML = refreshIndicator + '<div style="color: #888;">Server not running - logs will appear when server starts</div>';
+            }
+            return;
+        }
+        
+        try {
+            const response = await fetch('/api/server/logs?limit=200');
+            const data = await response.json();
+            
+            const logsDiv = document.getElementById('server-logs');
+            
+            if (data.logs && data.logs.length > 0) {
+                let logsHtml = '';
+                
+                // Add refresh indicator at the top for initial loads
+                if (isInitialLoad) {
+                    logsHtml += '<div style="color: #666; font-style: italic; margin-bottom: 4px;">[display refreshed]</div>';
+                }
+                
+                data.logs.forEach(log => {
+                    const timestamp = new Date(log.timestamp).toLocaleTimeString();
+                    const color = formatLogLevel(log.level);
+                    const streamBadge = log.stream === 'stderr' ? 
+                        '<span style="color: #ff6b6b; font-weight: bold;">[ERR]</span>' : 
+                        '<span style="color: #42a5f5;">[OUT]</span>';
+                    
+                    logsHtml += `<div style="margin-bottom: 2px;">` +
+                                `<span style="color: #888;">[${timestamp}]</span> ` +
+                                `${streamBadge} ` +
+                                `<span style="color: ${color};">${escapeHtml(log.message)}</span>` +
+                                `</div>`;
+                });
+                
+                logsDiv.innerHTML = logsHtml;
+                logsDiv.scrollTop = logsDiv.scrollHeight;
+            } else {
+                const refreshIndicator = isInitialLoad ? 
+                    '<div style="color: #666; font-style: italic;">[display refreshed]</div>' : '';
+                logsDiv.innerHTML = refreshIndicator + '<div style="color: #888;">No logs available yet - server may be starting up</div>';
+            }
+        } catch (error) {
+            console.error('Error fetching logs:', error);
+        }
+    }
+    
+    async function getCurrentServerStatus() {
+        try {
+            const response = await fetch('/api/server/status');
+            const data = await response.json();
+            return data.status;
+        } catch (error) {
+            return 'error';
+        }
+    }
+    
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+    
+    async function clearLogs() {
+        try {
+            const response = await fetch('/api/server/logs/clear', { method: 'POST' });
+            if (response.ok) {
+                document.getElementById('server-logs').innerHTML = '<div style="color: #888;">Logs cleared</div>';
+                setTimeout(refreshServerLogs, 1000); // Refresh after a second
+            }
+        } catch (error) {
+            console.error('Error clearing logs:', error);
+        }
+    }
+    
+    function toggleAutoRefresh() {
+        isAutoRefreshEnabled = !isAutoRefreshEnabled;
+        const btn = document.getElementById('auto-refresh-btn');
+        btn.textContent = `Auto-Refresh: ${isAutoRefreshEnabled ? 'ON' : 'OFF'}`;
+        btn.style.backgroundColor = isAutoRefreshEnabled ? '' : '#6c757d';
+        
+        if (isAutoRefreshEnabled) {
+            startLogRefresh();
+        } else {
+            stopLogRefresh();
+        }
+    }
+    
+    function startLogRefresh() {
+        if (logRefreshInterval) clearInterval(logRefreshInterval);
+        logRefreshInterval = setInterval(refreshServerLogs, 2000); // Refresh every 2 seconds
+        refreshServerLogs(true); // Immediate refresh with initial load flag
+    }
+    
+    function stopLogRefresh() {
+        if (logRefreshInterval) {
+            clearInterval(logRefreshInterval);
+            logRefreshInterval = null;
+        }
+    }
+
+    async function refreshServerStatus() {
+        try {
+            const response = await fetch('/api/server/status');
+            const data = await response.json();
+            
+            const statusElement = document.getElementById('status-indicator');
+            const detailsElement = document.getElementById('status-details');
+            
+            // Log status changes
+            if (lastKnownStatus && lastKnownStatus !== data.status) {
+                logStatus(`Status changed: ${lastKnownStatus} → ${data.status}`);
+            }
+            lastKnownStatus = data.status;
+            
+            if (data.status === 'running') {
+                statusElement.className = 'status running';
+                statusElement.textContent = 'RUNNING';
+                
+                const startTime = new Date(data.create_time);
+                const uptimeMs = Date.now() - startTime.getTime();
+                const uptimeHours = Math.floor(uptimeMs / (1000 * 60 * 60));
+                const uptimeMinutes = Math.floor((uptimeMs % (1000 * 60 * 60)) / (1000 * 60));
+                
+                detailsElement.innerHTML = `
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
+                        <div><strong>Process ID:</strong> ${data.pid}</div>
+                        <div><strong>CPU Usage:</strong> ${data.cpu_percent.toFixed(2)}%</div>
+                        <div><strong>Memory Usage:</strong> ${data.memory_mb.toFixed(2)} MB</div>
+                        <div><strong>Thread Count:</strong> ${data.num_threads}</div>
+                        <div><strong>Started:</strong> ${startTime.toLocaleString()}</div>
+                        <div><strong>Uptime:</strong> ${uptimeHours}h ${uptimeMinutes}m</div>
+                    </div>
+                `;
+                
+                // Update performance metrics
+                document.getElementById('cpu-percent').textContent = data.cpu_percent.toFixed(1) + '%';
+                document.getElementById('memory-mb').textContent = data.memory_mb.toFixed(1);
+                document.getElementById('thread-count').textContent = data.num_threads;
+                document.getElementById('uptime-value').textContent = `${uptimeHours}h ${uptimeMinutes}m`;
+                
+            } else if (data.status === 'not_running') {
+                statusElement.className = 'status stopped';
+                statusElement.textContent = 'STOPPED';
+                detailsElement.innerHTML = '<div style="color: #6c757d;">The server is not currently running</div>';
+                
+                // Clear metrics
+                document.getElementById('cpu-percent').textContent = '--';
+                document.getElementById('memory-mb').textContent = '--';
+                document.getElementById('thread-count').textContent = '--';
+                document.getElementById('uptime-value').textContent = '--';
+                
+            } else if (data.status === 'error') {
+                statusElement.className = 'status error';
+                statusElement.textContent = 'ERROR';
+                detailsElement.innerHTML = `<div style="color: #dc3545;"><strong>Error:</strong> ${data.error}</div>`;
+            }
+            
+        } catch (error) {
+            logStatus(`Error refreshing status: ${error.message}`);
+            document.getElementById('status-indicator').className = 'status error';
+            document.getElementById('status-indicator').textContent = 'ERROR';
+        }
+    }
+
+    async function loadServerConfig() {
+        try {
+            // Load config from the parent directory
+            const response = await fetch('/static/config.toml');
+            if (response.ok) {
+                const configText = await response.text();
+                document.getElementById('server-config').innerHTML = `
+                    <div style="font-family: monospace; white-space: pre-line; font-size: 13px; line-height: 1.4;">
+                        ${configText}
+                    </div>
+                `;
+            } else {
+                document.getElementById('server-config').innerHTML = `
+                    <div style="color: #6c757d;">
+                        Configuration file not accessible via web interface.<br>
+                        Default configuration:
+                        <ul style="margin-top: 8px;">
+                            <li>HTTP Server: 127.0.0.1:3000</li>
+                            <li>WebSocket: ws://127.0.0.1:3000/ws</li>
+                            <li>UDP Server: 127.0.0.1:3001</li>
+                        </ul>
+                    </div>
+                `;
+            }
+        } catch (error) {
+            document.getElementById('server-config').innerHTML = `
+                <div style="color: #dc3545;">Error loading configuration: ${error.message}</div>
+            `;
+        }
+    }
+
+    async function testHttpEndpoint() {
+        const resultsDiv = document.getElementById('test-results');
+        resultsDiv.innerHTML = '<div style="color: #007bff;">Testing HTTP endpoint...</div>';
+        
+        try {
+            const startTime = Date.now();
+            const response = await fetch('http://127.0.0.1:3000/status');
+            const endTime = Date.now();
+            const data = await response.json();
+            
+            if (response.ok) {
+                resultsDiv.innerHTML = `
+                    <div class="alert success">
+                        <strong>✓ HTTP Test Successful</strong><br>
+                        Response time: ${endTime - startTime}ms<br>
+                        Status: ${response.status}<br>
+                        Data: ${JSON.stringify(data, null, 2)}
+                    </div>
+                `;
+                logStatus(`HTTP test successful (${endTime - startTime}ms)`);
+            } else {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+        } catch (error) {
+            resultsDiv.innerHTML = `
+                <div class="alert error">
+                    <strong>✗ HTTP Test Failed</strong><br>
+                    Error: ${error.message}
+                </div>
+            `;
+            logStatus(`HTTP test failed: ${error.message}`);
+        }
+    }
+
+    async function testWebSocket() {
+        const resultsDiv = document.getElementById('test-results');
+        resultsDiv.innerHTML = '<div style="color: #007bff;">Testing WebSocket connection...</div>';
+        
+        try {
+            const ws = new WebSocket('ws://127.0.0.1:3000/ws');
+            const startTime = Date.now();
+            
+            ws.onopen = function() {
+                const endTime = Date.now();
+                ws.send('Test message from status page');
+                
+                resultsDiv.innerHTML = `
+                    <div class="alert success">
+                        <strong>✓ WebSocket Test Successful</strong><br>
+                        Connection time: ${endTime - startTime}ms<br>
+                        Status: Connected and message sent
+                    </div>
+                `;
+                logStatus(`WebSocket test successful (${endTime - startTime}ms)`);
+                ws.close();
+            };
+            
+            ws.onerror = function(error) {
+                resultsDiv.innerHTML = `
+                    <div class="alert error">
+                        <strong>✗ WebSocket Test Failed</strong><br>
+                        Error: Connection failed
+                    </div>
+                `;
+                logStatus('WebSocket test failed: Connection error');
+            };
+            
+            // Timeout after 5 seconds
+            setTimeout(() => {
+                if (ws.readyState === WebSocket.CONNECTING) {
+                    ws.close();
+                    resultsDiv.innerHTML = `
+                        <div class="alert error">
+                            <strong>✗ WebSocket Test Failed</strong><br>
+                            Error: Connection timeout
+                        </div>
+                    `;
+                    logStatus('WebSocket test failed: Timeout');
+                }
+            }, 5000);
+            
+        } catch (error) {
+            resultsDiv.innerHTML = `
+                <div class="alert error">
+                    <strong>✗ WebSocket Test Failed</strong><br>
+                    Error: ${error.message}
+                </div>
+            `;
+            logStatus(`WebSocket test failed: ${error.message}`);
+        }
+    }
+
+    async function testUdp() {
+        const resultsDiv = document.getElementById('test-results');
+        resultsDiv.innerHTML = `
+            <div style="color: #007bff;">
+                UDP testing requires external tools.<br>
+                Try: <code>echo "test message" | nc -u 127.0.0.1 3001</code>
+            </div>
+        `;
+        logStatus('UDP test requires external tools (netcat)');
+    }
+
+    async function refreshAll() {
+        console.log('Refreshing all data...');
+        await Promise.all([
+            refreshServerStatus(),
+            loadServerConfig(),
+            refreshServerLogs(true)
+        ]);
+        console.log('All data refreshed');
+    }
+
+    // Auto-refresh server status every 5 seconds
+    setInterval(refreshServerStatus, 5000);
+    
+    // Initial load
+    refreshAll();
+    
+    // Start log refresh
+    startLogRefresh();
+</script>
+{% endblock %}

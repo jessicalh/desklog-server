@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+
+{% block title %}System Information - Desklog Test Framework{% endblock %}
+{% block page_title %}System Information{% endblock %}
+{% block page_subtitle %}Host system resources and environment details{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">System Overview</div>
+    <div id="system-overview" class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-value" id="cpu-cores">--</div>
+            <div class="metric-label">CPU Cores</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="cpu-usage">--</div>
+            <div class="metric-label">CPU Usage (%)</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="memory-percent">--</div>
+            <div class="metric-label">Memory Usage (%)</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="memory-available">--</div>
+            <div class="metric-label">Available Memory (GB)</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Memory Details</div>
+    <div id="memory-details">
+        <div style="background: #f8f9fa; padding: 16px; border-radius: 6px;">
+            <div style="color: #6c757d;">Loading memory information...</div>
+        </div>
+    </div>
+    <div style="margin-top: 16px;">
+        <div id="memory-bar" style="background: #e9ecef; height: 20px; border-radius: 10px; overflow: hidden;">
+            <div id="memory-usage-bar" style="background: linear-gradient(90deg, #28a745 0%, #ffc107 70%, #dc3545 90%); height: 100%; width: 0%; transition: width 0.3s ease;"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: #6c757d;">
+            <span>0 GB</span>
+            <span id="total-memory">-- GB</span>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">CPU Information</div>
+    <div id="cpu-details">
+        <div style="background: #f8f9fa; padding: 16px; border-radius: 6px;">
+            <div style="color: #6c757d;">Loading CPU information...</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Running Processes</div>
+    <div style="margin-bottom: 16px;">
+        <button class="button" onclick="refreshProcesses()">Refresh Processes</button>
+        <button class="button secondary" onclick="toggleProcessDetails()">Toggle Details</button>
+    </div>
+    <div id="process-list" style="background: #f8f9fa; padding: 16px; border-radius: 6px; max-height: 400px; overflow-y: auto;">
+        <div style="color: #6c757d;">Loading process information...</div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Network Information</div>
+    <div id="network-info">
+        <div style="background: #f8f9fa; padding: 16px; border-radius: 6px;">
+            <div style="color: #6c757d;">Loading network information...</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Environment</div>
+    <div style="margin-bottom: 16px;">
+        <button class="button" onclick="refreshEnvironment()">Refresh Environment</button>
+    </div>
+    <div id="environment-info" style="background: #f8f9fa; padding: 16px; border-radius: 6px; font-family: monospace; font-size: 13px; max-height: 300px; overflow-y: auto;">
+        <div style="color: #6c757d;">Loading environment information...</div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let showDetailedProcesses = false;
+    
+    async function refreshSystemInfo() {
+        try {
+            const response = await fetch('/api/system/info');
+            const data = await response.json();
+            
+            // Update overview metrics
+            document.getElementById('cpu-cores').textContent = data.cpu_count;
+            document.getElementById('cpu-usage').textContent = data.cpu_percent.toFixed(1) + '%';
+            document.getElementById('memory-percent').textContent = data.memory.percent.toFixed(1) + '%';
+            document.getElementById('memory-available').textContent = data.memory.available_gb.toFixed(1);
+            
+            // Update memory details
+            const memoryDetailsHtml = `
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;">
+                    <div><strong>Total:</strong> ${data.memory.total_gb.toFixed(2)} GB</div>
+                    <div><strong>Available:</strong> ${data.memory.available_gb.toFixed(2)} GB</div>
+                    <div><strong>Used:</strong> ${(data.memory.total_gb - data.memory.available_gb).toFixed(2)} GB</div>
+                    <div><strong>Usage:</strong> ${data.memory.percent.toFixed(1)}%</div>
+                </div>
+            `;
+            document.getElementById('memory-details').innerHTML = memoryDetailsHtml;
+            
+            // Update memory bar
+            document.getElementById('memory-usage-bar').style.width = data.memory.percent + '%';
+            document.getElementById('total-memory').textContent = data.memory.total_gb.toFixed(1) + ' GB';
+            
+        } catch (error) {
+            console.error('Error refreshing system info:', error);
+        }
+    }
+    
+    async function refreshCpuInfo() {
+        try {
+            const response = await fetch('/api/system/cpu');
+            if (response.ok) {
+                const data = await response.json();
+                document.getElementById('cpu-details').innerHTML = `
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
+                        <div><strong>Physical Cores:</strong> ${data.physical_cores || 'N/A'}</div>
+                        <div><strong>Logical Cores:</strong> ${data.logical_cores || 'N/A'}</div>
+                        <div><strong>Architecture:</strong> ${data.architecture || 'N/A'}</div>
+                        <div><strong>Current Frequency:</strong> ${data.current_freq || 'N/A'} MHz</div>
+                    </div>
+                `;
+            } else {
+                // Fallback for basic info
+                document.getElementById('cpu-details').innerHTML = `
+                    <div style="color: #6c757d;">
+                        CPU details not available via API. Basic information shown in overview.
+                    </div>
+                `;
+            }
+        } catch (error) {
+            document.getElementById('cpu-details').innerHTML = `
+                <div style="color: #6c757d;">
+                    CPU details not available. Basic core count and usage shown in overview.
+                </div>
+            `;
+        }
+    }
+    
+    async function refreshProcesses() {
+        try {
+            const response = await fetch('/api/system/processes');
+            if (response.ok) {
+                const data = await response.json();
+                
+                let processHtml = '<div style="font-family: monospace; font-size: 12px; line-height: 1.4;">';
+                
+                if (showDetailedProcesses) {
+                    processHtml += '<div style="font-weight: bold; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; margin-bottom: 8px;">PID | CPU% | MEM% | NAME | COMMAND</div>';
+                    data.processes.forEach(proc => {
+                        processHtml += `<div>${proc.pid.toString().padEnd(6)} | ${proc.cpu_percent.toFixed(1).padStart(5)}% | ${proc.memory_percent.toFixed(1).padStart(5)}% | ${proc.name.padEnd(15).substring(0, 15)} | ${proc.cmdline.substring(0, 50)}</div>`;
+                    });
+                } else {
+                    processHtml += '<div style="font-weight: bold; border-bottom: 1px solid #dee2e6; padding-bottom: 8px; margin-bottom: 8px;">PID | NAME | CPU% | MEM%</div>';
+                    data.processes.slice(0, 20).forEach(proc => {
+                        processHtml += `<div>${proc.pid.toString().padEnd(6)} | ${proc.name.padEnd(20).substring(0, 20)} | ${proc.cpu_percent.toFixed(1).padStart(5)}% | ${proc.memory_percent.toFixed(1).padStart(5)}%</div>`;
+                    });
+                    if (data.processes.length > 20) {
+                        processHtml += `<div style="color: #6c757d; margin-top: 8px;">... and ${data.processes.length - 20} more processes</div>`;
+                    }
+                }
+                
+                processHtml += '</div>';
+                document.getElementById('process-list').innerHTML = processHtml;
+            } else {
+                document.getElementById('process-list').innerHTML = `
+                    <div style="color: #6c757d;">
+                        Process information not available via API.
+                    </div>
+                `;
+            }
+        } catch (error) {
+            document.getElementById('process-list').innerHTML = `
+                <div style="color: #dc3545;">
+                    Error loading process information: ${error.message}
+                </div>
+            `;
+        }
+    }
+    
+    function toggleProcessDetails() {
+        showDetailedProcesses = !showDetailedProcesses;
+        refreshProcesses();
+    }
+    
+    async function refreshNetworkInfo() {
+        try {
+            document.getElementById('network-info').innerHTML = `
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px;">
+                    <div><strong>Test Server Ports:</strong><br>
+                        • HTTP: 3000<br>
+                        • UDP: 3001<br>
+                        • WebSocket: 3000/ws
+                    </div>
+                    <div><strong>Framework Port:</strong><br>
+                        • Flask Dashboard: 5000
+                    </div>
+                </div>
+            `;
+        } catch (error) {
+            document.getElementById('network-info').innerHTML = `
+                <div style="color: #dc3545;">
+                    Error loading network information: ${error.message}
+                </div>
+            `;
+        }
+    }
+    
+    async function refreshEnvironment() {
+        try {
+            const response = await fetch('/api/system/environment');
+            if (response.ok) {
+                const data = await response.json();
+                
+                let envHtml = '';
+                Object.entries(data.environment)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .forEach(([key, value]) => {
+                        envHtml += `<div><strong>${key}:</strong> ${value}</div>`;
+                    });
+                
+                document.getElementById('environment-info').innerHTML = envHtml;
+            } else {
+                document.getElementById('environment-info').innerHTML = `
+                    <div style="color: #6c757d;">
+                        Environment variables not available via API for security reasons.
+                    </div>
+                `;
+            }
+        } catch (error) {
+            document.getElementById('environment-info').innerHTML = `
+                <div style="color: #6c757d;">
+                    Environment information not available.
+                </div>
+            `;
+        }
+    }
+    
+    async function refreshAll() {
+        await Promise.all([
+            refreshSystemInfo(),
+            refreshCpuInfo(),
+            refreshProcesses(),
+            refreshNetworkInfo(),
+            refreshEnvironment()
+        ]);
+    }
+    
+    // Auto-refresh system info every 10 seconds
+    setInterval(refreshSystemInfo, 10000);
+    
+    // Initial load
+    refreshAll();
+</script>
+{% endblock %}

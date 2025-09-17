@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+
+{% block title %}Server Control - Desklog Test Framework{% endblock %}
+{% block page_title %}Server Control{% endblock %}
+{% block page_subtitle %}Start, stop, and manage the Desklog Server{% endblock %}
+
+{% block extra_css %}
+<style>
+    .button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        background-color: #6c757d !important;
+    }
+    
+    .button:disabled:hover {
+        background-color: #6c757d !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">Server Management</div>
+    
+    <div style="margin-bottom: 20px;">
+        <button class="button success" onclick="startServer()">Start Server</button>
+        <button class="button danger" onclick="stopServer(true)">Stop (Graceful)</button>
+        <button class="button danger" onclick="stopServer(false)">Stop (Force)</button>
+        <button class="button secondary" onclick="refreshStatus()">Refresh Status</button>
+        <button id="clear-db-button" class="button danger" onclick="clearLogDatabase()" disabled>Clear Log Database</button>
+    </div>
+    
+    <div id="server-status-display" style="margin-bottom: 20px;">
+        <strong>Status: </strong><span id="server-status" class="status loading">Loading...</span>
+        <div id="server-details" style="margin-top: 12px; color: #6c757d; font-size: 14px;"></div>
+    </div>
+    
+    <div id="server-actions" style="display: none; margin-top: 20px;">
+        <div class="alert info">
+            <strong>Quick Actions:</strong>
+            <ul style="margin: 8px 0 0 20px;">
+                <li>HTTP Status: <a href="http://127.0.0.1:3000/status" target="_blank">http://127.0.0.1:3000/status</a></li>
+                <li>WebSocket Test: <code>ws://127.0.0.1:3000/ws</code></li>
+                <li>UDP Test: <code>echo "test" | nc -u 127.0.0.1 3001</code></li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Live Metrics</div>
+    <div id="live-metrics" class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-value" id="cpu-usage">--</div>
+            <div class="metric-label">CPU Usage (%)</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="memory-usage">--</div>
+            <div class="metric-label">Memory (MB)</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="thread-count">--</div>
+            <div class="metric-label">Threads</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="uptime-display">--</div>
+            <div class="metric-label">Uptime</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Activity Log</div>
+    <div id="activity-log" class="activity-log">Dashboard loaded...\n</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let logBuffer = 'Server Control page loaded...\n';
+    let serverStartTime = null;
+    
+    function log(message) {
+        const timestamp = new Date().toLocaleTimeString();
+        logBuffer += `[${timestamp}] ${message}\n`;
+        document.getElementById('activity-log').textContent = logBuffer;
+        document.getElementById('activity-log').scrollTop = document.getElementById('activity-log').scrollHeight;
+    }
+
+    async function startServer() {
+        log('Attempting to start server...');
+        try {
+            const response = await fetch('/api/server/start', { method: 'POST' });
+            const data = await response.json();
+            
+            if (data.status === 'started') {
+                log(`✓ Server started successfully (PID: ${data.pid})`);
+                serverStartTime = new Date(data.timestamp);
+            } else if (data.status === 'already_running') {
+                log(`ℹ Server is already running (PID: ${data.pid})`);
+            } else if (data.status === 'error') {
+                log(`✗ Failed to start server: ${data.error}`);
+            } else {
+                log(`Server start result: ${data.status}`);
+            }
+            
+            setTimeout(refreshStatus, 1000);
+        } catch (error) {
+            log(`✗ Error starting server: ${error.message}`);
+        }
+    }
+
+    async function stopServer(graceful) {
+        const type = graceful ? 'graceful' : 'force';
+        log(`Attempting to stop server (${type})...`);
+        
+        try {
+            const response = await fetch('/api/server/stop', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ graceful: graceful })
+            });
+            const data = await response.json();
+            
+            if (data.status === 'stopped') {
+                log(`✓ Server stopped successfully (${data.signal})`);
+            } else if (data.status === 'force_killed') {
+                log(`⚠ Server force killed (${data.reason})`);
+            } else if (data.status === 'not_running') {
+                log('ℹ Server was not running');
+            } else if (data.status === 'error') {
+                log(`✗ Failed to stop server: ${data.error}`);
+            }
+            
+            serverStartTime = null;
+            setTimeout(refreshStatus, 1000);
+        } catch (error) {
+            log(`✗ Error stopping server: ${error.message}`);
+        }
+    }
+
+    async function clearLogDatabase() {
+        if (!confirm('Are you sure you want to clear the log database? This will permanently delete all stored log entries.')) {
+            return;
+        }
+        
+        const button = document.getElementById('clear-db-button');
+        const originalText = button.textContent;
+        button.textContent = 'Clearing...';
+        button.disabled = true;
+        
+        try {
+            const response = await fetch('/api/logs/clear-database', { method: 'POST' });
+            const data = await response.json();
+            
+            if (data.status === 'success') {
+                log(`✓ ${data.message}`);
+                alert(`Database cleared successfully! Deleted ${data.deleted_count} log entries.`);
+            } else {
+                log(`✗ Failed to clear database: ${data.message}`);
+                alert(`Error: ${data.message}`);
+            }
+        } catch (error) {
+            log(`✗ Error clearing database: ${error.message}`);
+            alert(`Error clearing database: ${error.message}`);
+        } finally {
+            button.textContent = originalText;
+            // Button state will be updated by the next refreshStatus call
+            setTimeout(refreshStatus, 500);
+        }
+    }
+
+    async function refreshStatus() {
+        try {
+            const response = await fetch('/api/server/status');
+            const data = await response.json();
+            
+            const statusElement = document.getElementById('server-status');
+            const detailsElement = document.getElementById('server-details');
+            const actionsElement = document.getElementById('server-actions');
+            const clearDbButton = document.getElementById('clear-db-button');
+            
+            if (data.status === 'running') {
+                statusElement.className = 'status running';
+                statusElement.textContent = 'RUNNING';
+                
+                detailsElement.innerHTML = `
+                    <strong>PID:</strong> ${data.pid} | 
+                    <strong>CPU:</strong> ${data.cpu_percent.toFixed(1)}% | 
+                    <strong>Memory:</strong> ${data.memory_mb.toFixed(1)} MB | 
+                    <strong>Threads:</strong> ${data.num_threads}
+                `;
+                
+                actionsElement.style.display = 'block';
+                clearDbButton.disabled = false;
+                
+                // Update live metrics
+                document.getElementById('cpu-usage').textContent = data.cpu_percent.toFixed(1);
+                document.getElementById('memory-usage').textContent = data.memory_mb.toFixed(1);
+                document.getElementById('thread-count').textContent = data.num_threads;
+                
+                // Calculate uptime
+                if (data.create_time) {
+                    const startTime = new Date(data.create_time);
+                    const uptimeSeconds = Math.floor((Date.now() - startTime.getTime()) / 1000);
+                    const hours = Math.floor(uptimeSeconds / 3600);
+                    const minutes = Math.floor((uptimeSeconds % 3600) / 60);
+                    const seconds = uptimeSeconds % 60;
+                    
+                    if (hours > 0) {
+                        document.getElementById('uptime-display').textContent = `${hours}h ${minutes}m`;
+                    } else if (minutes > 0) {
+                        document.getElementById('uptime-display').textContent = `${minutes}m ${seconds}s`;
+                    } else {
+                        document.getElementById('uptime-display').textContent = `${seconds}s`;
+                    }
+                }
+                
+            } else if (data.status === 'not_running') {
+                statusElement.className = 'status stopped';
+                statusElement.textContent = 'STOPPED';
+                detailsElement.textContent = 'Server is not currently running';
+                actionsElement.style.display = 'none';
+                clearDbButton.disabled = true;
+                
+                // Clear metrics
+                document.getElementById('cpu-usage').textContent = '--';
+                document.getElementById('memory-usage').textContent = '--';
+                document.getElementById('thread-count').textContent = '--';
+                document.getElementById('uptime-display').textContent = '--';
+                
+            } else if (data.status === 'error') {
+                statusElement.className = 'status error';
+                statusElement.textContent = 'ERROR';
+                detailsElement.textContent = `Error: ${data.error}`;
+                actionsElement.style.display = 'none';
+                clearDbButton.disabled = true;
+            }
+            
+        } catch (error) {
+            log(`✗ Error refreshing status: ${error.message}`);
+            document.getElementById('server-status').className = 'status error';
+            document.getElementById('server-status').textContent = 'ERROR';
+            document.getElementById('clear-db-button').disabled = true;
+        }
+    }
+
+    // Auto-refresh every 3 seconds
+    setInterval(refreshStatus, 3000);
+    
+    // Initial load
+    refreshStatus();
+</script>
+{% endblock %}

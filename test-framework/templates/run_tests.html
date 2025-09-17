@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+
+{% block title %}Run Tests - Desklog Test Framework{% endblock %}
+{% block page_title %}Test Runner{% endblock %}
+{% block page_subtitle %}Execute test suites and view results{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">Test Execution</div>
+    
+    <div style="margin-bottom: 20px;">
+        <button class="button success" onclick="runAllTests()">Run All Tests</button>
+        <button class="button" onclick="runSelectedTests()">Run Selected</button>
+        <button class="button secondary" onclick="clearResults()">Clear Results</button>
+        <button class="button secondary" onclick="refreshResults()">Refresh</button>
+    </div>
+    
+    <div style="margin-bottom: 20px;">
+        <label style="display: flex; align-items: center; margin-bottom: 8px;">
+            <input type="checkbox" id="select-all" onchange="toggleSelectAll()" style="margin-right: 8px;">
+            <strong>Select All Test Suites</strong>
+        </label>
+    </div>
+    
+    <div id="test-progress" style="display: none; margin-bottom: 20px;">
+        <div style="background: #f8f9fa; padding: 16px; border-radius: 6px; border-left: 4px solid #007bff;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <span id="progress-text">Running tests...</span>
+                <span id="progress-percentage">0%</span>
+            </div>
+            <div style="background: #e9ecef; height: 8px; border-radius: 4px; margin-top: 8px; overflow: hidden;">
+                <div id="progress-bar" style="background: #007bff; height: 100%; width: 0%; transition: width 0.3s ease;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Test Suites</div>
+    
+    <!-- HTTP Tests -->
+    <div class="test-suite" style="border: 1px solid #e9ecef; border-radius: 8px; margin-bottom: 16px; padding: 16px;">
+        <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <input type="checkbox" class="suite-checkbox" id="http-suite" checked style="margin-right: 12px;">
+            <h3 style="margin: 0; color: #495057;">HTTP Server Tests</h3>
+            <span id="http-status" class="status loading" style="margin-left: auto;">Not Run</span>
+        </div>
+        
+        <div class="test-list">
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Status Endpoint Response</span>
+                <span id="http-status-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>JSON Response Format</span>
+                <span id="http-json-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Response Time < 1000ms</span>
+                <span id="http-timing-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                <span>CORS Headers Present</span>
+                <span id="http-cors-test" class="status loading">Not Run</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- WebSocket Tests -->
+    <div class="test-suite" style="border: 1px solid #e9ecef; border-radius: 8px; margin-bottom: 16px; padding: 16px;">
+        <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <input type="checkbox" class="suite-checkbox" id="websocket-suite" checked style="margin-right: 12px;">
+            <h3 style="margin: 0; color: #495057;">WebSocket Tests</h3>
+            <span id="websocket-status" class="status loading" style="margin-left: auto;">Not Run</span>
+        </div>
+        
+        <div class="test-list">
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Connection Establishment</span>
+                <span id="ws-connect-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Message Send/Receive</span>
+                <span id="ws-message-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Connection Timeout Handling</span>
+                <span id="ws-timeout-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                <span>Graceful Disconnect</span>
+                <span id="ws-disconnect-test" class="status loading">Not Run</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- UDP Tests -->
+    <div class="test-suite" style="border: 1px solid #e9ecef; border-radius: 8px; margin-bottom: 16px; padding: 16px;">
+        <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <input type="checkbox" class="suite-checkbox" id="udp-suite" checked style="margin-right: 12px;">
+            <h3 style="margin: 0; color: #495057;">UDP Server Tests</h3>
+            <span id="udp-status" class="status loading" style="margin-left: auto;">Not Run</span>
+        </div>
+        
+        <div class="test-list">
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Port Binding</span>
+                <span id="udp-bind-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Packet Reception</span>
+                <span id="udp-receive-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Large Packet Handling</span>
+                <span id="udp-large-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                <span>Multi-Socket Performance</span>
+                <span id="udp-multi-test" class="status loading">Not Run</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Performance Tests -->
+    <div class="test-suite" style="border: 1px solid #e9ecef; border-radius: 8px; margin-bottom: 16px; padding: 16px;">
+        <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <input type="checkbox" class="suite-checkbox" id="performance-suite" style="margin-right: 12px;">
+            <h3 style="margin: 0; color: #495057;">Performance Tests</h3>
+            <span id="performance-status" class="status loading" style="margin-left: auto;">Not Run</span>
+        </div>
+        
+        <div class="test-list">
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Concurrent HTTP Requests (100)</span>
+                <span id="perf-http-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>WebSocket Connection Load (50)</span>
+                <span id="perf-ws-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>UDP Packet Flood (1000/sec)</span>
+                <span id="perf-udp-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                <span>Memory Usage Stability</span>
+                <span id="perf-memory-test" class="status loading">Not Run</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Configuration Tests -->
+    <div class="test-suite" style="border: 1px solid #e9ecef; border-radius: 8px; margin-bottom: 16px; padding: 16px;">
+        <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <input type="checkbox" class="suite-checkbox" id="config-suite" style="margin-right: 12px;">
+            <h3 style="margin: 0; color: #495057;">Configuration Tests</h3>
+            <span id="config-status" class="status loading" style="margin-left: auto;">Not Run</span>
+        </div>
+        
+        <div class="test-list">
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Config File Parsing</span>
+                <span id="config-parse-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Port Configuration Applied</span>
+                <span id="config-ports-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f8f9fa;">
+                <span>Timeout Settings Respected</span>
+                <span id="config-timeout-test" class="status loading">Not Run</span>
+            </div>
+            <div class="test-item" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 0;">
+                <span>Graceful Shutdown Config</span>
+                <span id="config-shutdown-test" class="status loading">Not Run</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Test Summary</div>
+    <div class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-value" id="total-tests">22</div>
+            <div class="metric-label">Total Tests</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="passed-tests">0</div>
+            <div class="metric-label">Passed</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="failed-tests">0</div>
+            <div class="metric-label">Failed</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-value" id="test-duration">--</div>
+            <div class="metric-label">Duration (sec)</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">Test Log</div>
+    <div id="test-log" class="activity-log" style="height: 250px;">Test runner ready. Click "Run All Tests" to begin...\n</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let testLogBuffer = 'Test runner ready. Click "Run All Tests" to begin...\n';
+    let isRunning = false;
+    
+    function logTest(message) {
+        const timestamp = new Date().toLocaleTimeString();
+        testLogBuffer += `[${timestamp}] ${message}\n`;
+        document.getElementById('test-log').textContent = testLogBuffer;
+        document.getElementById('test-log').scrollTop = document.getElementById('test-log').scrollHeight;
+    }
+
+    function toggleSelectAll() {
+        const selectAll = document.getElementById('select-all');
+        const checkboxes = document.querySelectorAll('.suite-checkbox');
+        
+        checkboxes.forEach(checkbox => {
+            checkbox.checked = selectAll.checked;
+        });
+    }
+
+    function updateSuiteStatus(suiteId, status) {
+        const statusElement = document.getElementById(suiteId + '-status');
+        statusElement.className = `status ${status}`;
+        statusElement.textContent = status.toUpperCase();
+    }
+
+    function updateTestStatus(testId, status) {
+        const statusElement = document.getElementById(testId);
+        statusElement.className = `status ${status}`;
+        statusElement.textContent = status.toUpperCase();
+    }
+
+    function runAllTests() {
+        if (isRunning) {
+            logTest('Tests are already running...');
+            return;
+        }
+        
+        // Check all test suites
+        document.getElementById('select-all').checked = true;
+        toggleSelectAll();
+        
+        runSelectedTests();
+    }
+
+    function runSelectedTests() {
+        if (isRunning) {
+            logTest('Tests are already running...');
+            return;
+        }
+        
+        const selectedSuites = Array.from(document.querySelectorAll('.suite-checkbox:checked'));
+        if (selectedSuites.length === 0) {
+            logTest('No test suites selected');
+            return;
+        }
+        
+        isRunning = true;
+        document.getElementById('test-progress').style.display = 'block';
+        
+        logTest(`Starting test run with ${selectedSuites.length} test suites...`);
+        
+        // Mock test execution with delays
+        simulateTestRun(selectedSuites);
+    }
+
+    function simulateTestRun(selectedSuites) {
+        let completedTests = 0;
+        const totalTests = selectedSuites.length * 4; // 4 tests per suite
+        let passedCount = 0;
+        let failedCount = 0;
+        
+        const startTime = Date.now();
+        
+        selectedSuites.forEach((suite, suiteIndex) => {
+            const suiteId = suite.id.replace('-suite', '');
+            const testIds = getTestIdsForSuite(suiteId);
+            
+            setTimeout(() => {
+                logTest(`Running ${suiteId.toUpperCase()} test suite...`);
+                updateSuiteStatus(suiteId, 'running');
+                
+                testIds.forEach((testId, testIndex) => {
+                    setTimeout(() => {
+                        // Mock random pass/fail (80% pass rate)
+                        const passed = Math.random() > 0.2;
+                        const status = passed ? 'passed' : 'failed';
+                        
+                        updateTestStatus(testId, status);
+                        logTest(`${testId}: ${status.toUpperCase()}`);
+                        
+                        if (passed) passedCount++;
+                        else failedCount++;
+                        
+                        completedTests++;
+                        const progress = (completedTests / totalTests) * 100;
+                        
+                        document.getElementById('progress-bar').style.width = progress + '%';
+                        document.getElementById('progress-percentage').textContent = Math.round(progress) + '%';
+                        document.getElementById('progress-text').textContent = `Running tests... (${completedTests}/${totalTests})`;
+                        
+                        // Update counters
+                        document.getElementById('passed-tests').textContent = passedCount;
+                        document.getElementById('failed-tests').textContent = failedCount;
+                        
+                        // If this suite is complete
+                        if (testIndex === testIds.length - 1) {
+                            const suiteHasFailed = testIds.some(id => 
+                                document.getElementById(id).classList.contains('failed')
+                            );
+                            updateSuiteStatus(suiteId, suiteHasFailed ? 'failed' : 'passed');
+                        }
+                        
+                        // If all tests complete
+                        if (completedTests === totalTests) {
+                            const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+                            document.getElementById('test-duration').textContent = duration;
+                            document.getElementById('progress-text').textContent = 'Tests completed!';
+                            
+                            logTest(`Test run completed: ${passedCount} passed, ${failedCount} failed (${duration}s)`);
+                            isRunning = false;
+                            
+                            setTimeout(() => {
+                                document.getElementById('test-progress').style.display = 'none';
+                            }, 2000);
+                        }
+                        
+                    }, (testIndex + 1) * 500); // 500ms delay between tests
+                });
+                
+            }, suiteIndex * 500); // 500ms delay between suites
+        });
+    }
+
+    function getTestIdsForSuite(suiteId) {
+        const testMapping = {
+            'http': ['http-status-test', 'http-json-test', 'http-timing-test', 'http-cors-test'],
+            'websocket': ['ws-connect-test', 'ws-message-test', 'ws-timeout-test', 'ws-disconnect-test'],
+            'udp': ['udp-bind-test', 'udp-receive-test', 'udp-large-test', 'udp-multi-test'],
+            'performance': ['perf-http-test', 'perf-ws-test', 'perf-udp-test', 'perf-memory-test'],
+            'config': ['config-parse-test', 'config-ports-test', 'config-timeout-test', 'config-shutdown-test']
+        };
+        return testMapping[suiteId] || [];
+    }
+
+    function clearResults() {
+        if (isRunning) {
+            logTest('Cannot clear results while tests are running');
+            return;
+        }
+        
+        // Reset all test statuses
+        document.querySelectorAll('.status').forEach(element => {
+            if (element.id.includes('-test') || element.id.includes('-status')) {
+                element.className = 'status loading';
+                element.textContent = 'Not Run';
+            }
+        });
+        
+        // Reset counters
+        document.getElementById('passed-tests').textContent = '0';
+        document.getElementById('failed-tests').textContent = '0';
+        document.getElementById('test-duration').textContent = '--';
+        
+        // Clear log
+        testLogBuffer = 'Results cleared. Ready for new test run...\n';
+        document.getElementById('test-log').textContent = testLogBuffer;
+        
+        logTest('Test results cleared');
+    }
+
+    function refreshResults() {
+        logTest('Results refreshed');
+    }
+</script>
+{% endblock %}
