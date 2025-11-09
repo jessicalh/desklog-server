@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
-    extract::{ws::WebSocket, WebSocketUpgrade},
+    extract::{ws::WebSocket, Query, WebSocketUpgrade},
     response::{IntoResponse, Json},
     routing::get,
     Router,
@@ -121,7 +121,6 @@ impl PerformanceMetrics {
 
 #[derive(Debug, Clone)]
 enum ServerMessage {
-    #[allow(dead_code)] // Reserved for future HTTP message processing
     Http(String),
     WebSocket(String),
     Udp(Vec<u8>),
@@ -594,22 +593,29 @@ async fn start_message_processor(
 fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
     match message {
         ServerMessage::Http(data) => {
-            // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
-            log_processor!(debug, "Processing HTTP message: {}", data);
+            // Log at INFO level with truncated content for verification
+            let preview = if data.len() > 200 { &data[..200] } else { data };
+            log_processor!(info, "Processing HTTP message: {}", preview);
+            log_processor!(debug, "Full HTTP message: {}", data);
             metrics.http_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
         }
         ServerMessage::WebSocket(data) => {
-            // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
-            log_processor!(debug, "Processing WebSocket message: {}", data);
+            // Log at INFO level with truncated content for verification
+            let preview = if data.len() > 200 { &data[..200] } else { data };
+            log_processor!(info, "Processing WebSocket message: {}", preview);
+            log_processor!(debug, "Full WebSocket message: {}", data);
             metrics.websocket_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
         }
         ServerMessage::Udp(data) => {
-            // Only log at debug level to avoid I/O bottleneck in high-throughput scenarios
-            log_processor!(debug, "Processing UDP message: {} bytes", data.len());
+            // Log at INFO level with truncated content for verification
+            let data_str = String::from_utf8_lossy(data);
+            let preview = if data_str.len() > 200 { &data_str[..200] } else { data_str.as_ref() };
+            log_processor!(info, "Processing UDP message: {}", preview);
+            log_processor!(debug, "Full UDP message: {} bytes", data.len());
             metrics.udp_packets_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
@@ -651,9 +657,10 @@ async fn start_http_server(
     _completion_tx: tokio::sync::mpsc::Sender<()>, // Dropped when task completes for coordination
 ) {
     log_http!(info, "HTTP server starting on {}:{}", http_config.bind_ip, http_config.port);
-    
+
+    let http_tx = ws_tx.clone();
     let app = Router::new()
-        .route("/status", get(move || status_handler(server_config.clone())))
+        .route("/status", get(move |query| status_handler(query, server_config.clone(), Some(http_tx.clone()))))
         .route("/ws", get(move |upgrade| websocket_handler(upgrade, ws_tx, websocket_config)))
         .layer(CorsLayer::permissive());
 
@@ -688,7 +695,18 @@ async fn start_http_server(
 }
 
 #[allow(clippy::unused_async)] // Required for Axum handler trait
-async fn status_handler(server_config: ServerConfig) -> impl IntoResponse {
+async fn status_handler(
+    Query(params): Query<std::collections::HashMap<String, String>>,
+    server_config: ServerConfig,
+    tx: Option<flume::Sender<ServerMessage>>,
+) -> impl IntoResponse {
+    // If there's a message in query params, send it through the channel
+    if let Some(msg) = params.get("msg").or_else(|| params.get("message")) {
+        if let Some(sender) = tx {
+            let _ = sender.send_async(ServerMessage::Http(msg.clone())).await;
+        }
+    }
+
     Json(json!({
         "version": server_config.version,
         "status": "running"
