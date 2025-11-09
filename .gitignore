@@ -32,6 +32,8 @@ venv/
 /test-framework/test_report.html
 /test-framework/test_run_output.log
 /test-framework/flask_output.log
+traces.db
+traces.db-journal
 
 # IDE
 .vscode/
