@@ -659,30 +659,25 @@ async fn start_message_processor(
 }
 
 fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics, trace_tx: &Option<flume::Sender<trace::TraceEvent>>) {
-    // Extract message data as string for trace parsing
-    let message_str = match message {
+    // Process message and update metrics
+    match message {
         ServerMessage::Http(data) => {
-            // Log at INFO level with truncated content for verification
             let preview = if data.len() > 200 { &data[..200] } else { data };
             log_processor!(info, "Processing HTTP message: {}", preview);
             log_processor!(debug, "Full HTTP message: {}", data);
             metrics.http_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
-            data.as_str()
         }
         ServerMessage::WebSocket(data) => {
-            // Log at INFO level with truncated content for verification
             let preview = if data.len() > 200 { &data[..200] } else { data };
             log_processor!(info, "Processing WebSocket message: {}", preview);
             log_processor!(debug, "Full WebSocket message: {}", data);
             metrics.websocket_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
-            data.as_str()
         }
         ServerMessage::Udp(data) => {
-            // Log at INFO level with truncated content for verification
             let data_str = String::from_utf8_lossy(data);
             let preview = if data_str.len() > 200 { &data_str[..200] } else { data_str.as_ref() };
             log_processor!(info, "Processing UDP message: {}", preview);
@@ -690,15 +685,28 @@ fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics, trace_
             metrics.udp_packets_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
-            return; // UDP messages are bytes, not JSON - skip trace parsing
         }
+    }
+
+    // Extract message string for trace parsing
+    let message_str: std::borrow::Cow<str> = match message {
+        ServerMessage::Http(data) | ServerMessage::WebSocket(data) => std::borrow::Cow::Borrowed(data.as_str()),
+        ServerMessage::Udp(data) => String::from_utf8_lossy(data),
     };
 
     // Try to parse as trace event (if message is JSON)
     if let Some(tx) = trace_tx {
-        if let Ok(trace_event) = serde_json::from_str::<trace::TraceEvent>(message_str) {
-            log_processor!(debug, "Parsed trace event: {} / {}", trace_event.trace_id, trace_event.event);
-            let _ = tx.send(trace_event); // Send to trace processor
+        match serde_json::from_str::<trace::TraceEvent>(&message_str) {
+            Ok(trace_event) => {
+                log_processor!(debug, "Parsed trace event: {} / {}", trace_event.trace_id, trace_event.event);
+                if let Err(e) = tx.send(trace_event) {
+                    log_processor!(error, "Failed to send trace event to processor: {}", e);
+                }
+            }
+            Err(e) => {
+                // Only log at debug level since many messages aren't trace events
+                log_processor!(debug, "Message is not a trace event: {}", e);
+            }
         }
     }
 }

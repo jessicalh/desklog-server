@@ -123,82 +123,89 @@ async def run_js_client(num_events: int, test_output_dir: Path) -> dict:
 
 
 async def run_python_client(num_events: int, server_url: str) -> dict:
-    """Run Python client test (inline)"""
+    """Run Python client test (separate process)"""
     print("\\n  📦 Python Client Test:")
 
-    import json
-    import random
+    python_client = Path(__file__).parent / "python_trace_client.py"
+
+    if not python_client.exists():
+        print(f"    ❌ Python client script not found: {python_client}")
+        return {"skipped": True, "events": 0}
 
     trace_id = f"python_test_{int(time.time() * 1000)}"
-    sent_events = set()
 
     try:
-        # Send trace events via UDP
-        import socket
+        # Run Python client as separate process
+        result = subprocess.run(
+            ["python3", str(python_client), str(num_events), trace_id],
+            capture_output=True,
+            text=True,
+            timeout=60
+        )
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sent_count = 0
+        output = result.stdout + result.stderr
+        print(f"    Python output:\\n{output[:500]}")
 
-        for i in range(num_events):
-            event_id = f"python_event_{i}_{int(time.time() * 1000000)}"
-            sent_events.add(event_id)
+        # Parse sent event IDs from output
+        sent_event_ids = set()
+        for line in output.split('\\n'):
+            if line.startswith('SENT_IDS:'):
+                ids_str = line.replace('SENT_IDS:', '')
+                sent_event_ids = set(ids_str.split(','))
+                break
 
-            event = {
-                "trace_id": trace_id,
-                "span_id": f"{random.randint(0, 2**64-1):016x}",
-                "timestamp_ms": int(time.time() * 1000),
-                "source": "python_client",
-                "component": "test_harness",
-                "event": f"event_{i}",
-                "level": "info",
-                "data": {"event_id": event_id, "sequence": i}
-            }
+        if not sent_event_ids:
+            print("    ❌ Could not parse sent event IDs from output")
+            return {"skipped": False, "events": num_events, "success_rate": 0, "passed": False}
 
-            sock.sendto(json.dumps(event).encode(), ("127.0.0.1", 3001))
-            sent_count += 1
-
-            if i % 10 == 0:
-                await asyncio.sleep(0.001)  # Small delay
-
-        sock.close()
-
-        print(f"    Sent {sent_count} events")
+        print(f"    Sent {len(sent_event_ids)} events")
 
         # Wait for ingestion
         await asyncio.sleep(5)
 
-        # Verify via API
+        # Verify via API - check EVERY event ID
         response = requests.get(f"{server_url}/api/trace/{trace_id}", timeout=10)
 
         if response.status_code == 200:
             data = response.json()
             events = data.get("events", [])
 
-            # Count found events
-            found_count = 0
+            # Check EVERY event ID (complete verification, not sampling)
+            found_event_ids = set()
             for event in events:
                 event_str = str(event)
-                for event_id in sent_events:
+                for event_id in sent_event_ids:
                     if event_id in event_str:
-                        found_count += 1
-                        break
+                        found_event_ids.add(event_id)
 
-            success_rate = (found_count / num_events * 100) if num_events > 0 else 0
+            found_count = len(found_event_ids)
+            missing_count = len(sent_event_ids - found_event_ids)
+            success_rate = (found_count / len(sent_event_ids) * 100) if sent_event_ids else 0
 
-            print(f"    Found {found_count}/{num_events} events ({success_rate:.1f}%)")
+            print(f"    Found {found_count}/{len(sent_event_ids)} events ({success_rate:.1f}%)")
+            if missing_count > 0:
+                missing_sample = list(sent_event_ids - found_event_ids)[:5]
+                print(f"    Missing sample: {missing_sample}")
 
             return {
                 "skipped": False,
-                "events": num_events,
+                "events": len(sent_event_ids),
                 "success_rate": success_rate,
-                "passed": success_rate >= 99.0
+                "passed": success_rate >= 99.0,
+                "found": found_count,
+                "missing": missing_count
             }
         else:
             print(f"    ❌ API error: HTTP {response.status_code}")
             return {"skipped": False, "events": num_events, "success_rate": 0, "passed": False}
 
+    except subprocess.TimeoutExpired:
+        print("    ❌ Python test timed out")
+        return {"skipped": False, "events": num_events, "success_rate": 0, "passed": False}
     except Exception as e:
         print(f"    ❌ Python test error: {e}")
+        import traceback
+        traceback.print_exc()
         return {"skipped": False, "events": num_events, "success_rate": 0, "passed": False}
 
 
