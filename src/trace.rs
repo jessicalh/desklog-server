@@ -133,6 +133,49 @@ impl TraceStore {
         Ok(())
     }
 
+    /// Store multiple trace events in a single transaction (MUCH faster under load)
+    pub fn store_events_batch(&self, events: &[TraceEvent]) -> SqliteResult<()> {
+        if events.is_empty() {
+            return Ok(());
+        }
+
+        let mut db = self.db.lock().unwrap();
+
+        // Start transaction
+        let tx = db.transaction()?;
+
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO traces (trace_id, span_id, parent_span_id, timestamp_ms,
+                                    source, component, event, level, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            )?;
+
+            for event in events {
+                let data_str = serde_json::to_string(&event.data).unwrap_or_default();
+
+                stmt.execute(params![
+                    &event.trace_id,
+                    &event.span_id,
+                    &event.parent_span_id,
+                    &event.timestamp_ms,
+                    &event.source,
+                    &event.component,
+                    &event.event,
+                    &event.level,
+                    &data_str,
+                ])?;
+            }
+        }
+
+        // Commit transaction
+        tx.commit()?;
+
+        debug!("Stored batch of {} trace events", events.len());
+
+        Ok(())
+    }
+
     /// Get all events for a specific trace_id, ordered by timestamp
     pub fn get_trace(&self, trace_id: &str) -> SqliteResult<Vec<TraceEvent>> {
         let db = self.db.lock().unwrap();

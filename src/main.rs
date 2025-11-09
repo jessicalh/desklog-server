@@ -367,6 +367,7 @@ async fn shutdown_signal() {
 }
 
 // Background trace processor with shutdown coordination
+// Uses batched writes for high performance under load
 async fn start_trace_processor(
     trace_rx: flume::Receiver<trace::TraceEvent>,
     mut shutdown_rx: broadcast::Receiver<()>,
@@ -375,22 +376,56 @@ async fn start_trace_processor(
 ) {
     info!("Trace processor started");
 
+    const BATCH_SIZE: usize = 50;
+    const BATCH_TIMEOUT_MS: u64 = 100;
+
+    let mut batch: Vec<trace::TraceEvent> = Vec::with_capacity(BATCH_SIZE);
+    let mut flush_needed = false;
+
     loop {
         tokio::select! {
             _ = shutdown_rx.recv() => {
                 info!("Trace processor received shutdown signal");
+                // Flush any remaining events before shutdown
+                if !batch.is_empty() {
+                    if let Err(e) = trace_store.store_events_batch(&batch) {
+                        error!("Failed to store final trace batch: {}", e);
+                    }
+                }
                 break;
             }
             event = trace_rx.recv_async() => {
                 if let Ok(trace_event) = event {
-                    if let Err(e) = trace_store.store_event(&trace_event) {
-                        error!("Failed to store trace event: {}", e);
+                    batch.push(trace_event);
+
+                    // Flush batch if it reaches target size
+                    if batch.len() >= BATCH_SIZE {
+                        flush_needed = true;
                     }
                 } else {
                     info!("Trace channel closed");
+                    // Flush any remaining events
+                    if !batch.is_empty() {
+                        if let Err(e) = trace_store.store_events_batch(&batch) {
+                            error!("Failed to store final trace batch: {}", e);
+                        }
+                    }
                     break;
                 }
             }
+            _ = tokio::time::sleep(tokio::time::Duration::from_millis(BATCH_TIMEOUT_MS)), if !batch.is_empty() => {
+                // Timeout: flush batch even if not full
+                flush_needed = true;
+            }
+        }
+
+        // Flush batch if needed
+        if flush_needed {
+            if let Err(e) = trace_store.store_events_batch(&batch) {
+                error!("Failed to store trace batch: {}", e);
+            }
+            batch.clear();
+            flush_needed = false;
         }
     }
 
