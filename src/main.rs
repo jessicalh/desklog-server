@@ -1,13 +1,14 @@
 #![allow(clippy::multiple_crate_versions)] // Dependencies use different versions
 
 mod logging;
+mod trace;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::{
-    extract::{ws::WebSocket, Query, WebSocketUpgrade},
+    extract::{ws::WebSocket, Path, Query, WebSocketUpgrade},
     response::{IntoResponse, Json},
     routing::get,
     Router,
@@ -365,6 +366,37 @@ async fn shutdown_signal() {
     }
 }
 
+// Background trace processor with shutdown coordination
+async fn start_trace_processor(
+    trace_rx: flume::Receiver<trace::TraceEvent>,
+    mut shutdown_rx: broadcast::Receiver<()>,
+    _completion_tx: tokio::sync::mpsc::Sender<()>,
+    trace_store: Arc<trace::TraceStore>,
+) {
+    info!("Trace processor started");
+
+    loop {
+        tokio::select! {
+            _ = shutdown_rx.recv() => {
+                info!("Trace processor received shutdown signal");
+                break;
+            }
+            event = trace_rx.recv_async() => {
+                if let Ok(trace_event) = event {
+                    if let Err(e) = trace_store.store_event(&trace_event) {
+                        error!("Failed to store trace event: {}", e);
+                    }
+                } else {
+                    info!("Trace channel closed");
+                    break;
+                }
+            }
+        }
+    }
+
+    info!("Trace processor shutdown complete");
+}
+
 #[tokio::main]
 #[allow(clippy::too_many_lines)] // Main orchestration function needs comprehensive setup
 async fn main() {
@@ -402,9 +434,42 @@ async fn main() {
     
     // Create performance metrics
     let metrics = PerformanceMetrics::new();
-    
+
+    // Create trace store and channel
+    let trace_store = match trace::TraceStore::new("traces.db") {
+        Ok(store) => {
+            info!("Trace store initialized successfully");
+            Some(Arc::new(store))
+        }
+        Err(e) => {
+            warn!("Failed to initialize trace store: {}. Trace correlation disabled.", e);
+            None
+        }
+    };
+
+    let (trace_tx, trace_rx) = if trace_store.is_some() {
+        let (tx, rx) = flume::unbounded::<trace::TraceEvent>();
+        (Some(tx), Some(rx))
+    } else {
+        (None, None)
+    };
+
     // Create task completion tracking channel (keep using tokio mpsc for shutdown coordination)
     let (completion_tx, mut completion_rx) = tokio::sync::mpsc::channel::<()>(1);
+
+    // Start the trace processor if enabled
+    let mut trace_handle = if let (Some(rx), Some(store)) = (trace_rx, trace_store.clone()) {
+        let trace_shutdown_rx = shutdown_tx.subscribe();
+        let trace_completion = completion_tx.clone();
+        Some(tokio::spawn(start_trace_processor(
+            rx,
+            trace_shutdown_rx,
+            trace_completion,
+            store,
+        )))
+    } else {
+        None
+    };
 
     // Start the background message processor
     let processor_shutdown_rx = shutdown_tx.subscribe();
@@ -415,6 +480,7 @@ async fn main() {
         processor_shutdown_rx,
         processor_completion,
         processor_metrics,
+        trace_tx.clone(),
     ));
 
     // Start simple performance monitoring task
@@ -441,6 +507,7 @@ async fn main() {
         server_config,
         http_shutdown_rx,
         http_completion,
+        trace_store.clone(),
     ));
 
     // Start the UDP server(s)
@@ -565,9 +632,10 @@ async fn start_message_processor(
     mut shutdown_rx: broadcast::Receiver<()>,
     _completion_tx: tokio::sync::mpsc::Sender<()>, // Dropped when task completes for coordination
     metrics: PerformanceMetrics,
+    trace_tx: Option<flume::Sender<trace::TraceEvent>>,
 ) {
     log_processor!(info, "Message processor started");
-    
+
     loop {
         tokio::select! {
             // Handle shutdown signal
@@ -578,7 +646,7 @@ async fn start_message_processor(
             // Handle incoming messages
             message = message_rx.recv_async() => {
                 if let Ok(msg) = message {
-                    process_message(&msg, &metrics);
+                    process_message(&msg, &metrics, &trace_tx);
                 } else {
                     info!("Message channel closed");
                     break;
@@ -586,12 +654,13 @@ async fn start_message_processor(
             }
         }
     }
-    
+
     log_processor!(info, "Message processor shutdown complete");
 }
 
-fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
-    match message {
+fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics, trace_tx: &Option<flume::Sender<trace::TraceEvent>>) {
+    // Extract message data as string for trace parsing
+    let message_str = match message {
         ServerMessage::Http(data) => {
             // Log at INFO level with truncated content for verification
             let preview = if data.len() > 200 { &data[..200] } else { data };
@@ -600,6 +669,7 @@ fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
             metrics.http_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
+            data.as_str()
         }
         ServerMessage::WebSocket(data) => {
             // Log at INFO level with truncated content for verification
@@ -609,6 +679,7 @@ fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
             metrics.websocket_messages_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
+            data.as_str()
         }
         ServerMessage::Udp(data) => {
             // Log at INFO level with truncated content for verification
@@ -619,6 +690,15 @@ fn process_message(message: &ServerMessage, metrics: &PerformanceMetrics) {
             metrics.udp_packets_received.fetch_add(1, Ordering::Relaxed);
             metrics.total_messages_processed.fetch_add(1, Ordering::Relaxed);
             metrics.total_bytes_processed.fetch_add(data.len() as u64, Ordering::Relaxed);
+            return; // UDP messages are bytes, not JSON - skip trace parsing
+        }
+    };
+
+    // Try to parse as trace event (if message is JSON)
+    if let Some(tx) = trace_tx {
+        if let Ok(trace_event) = serde_json::from_str::<trace::TraceEvent>(message_str) {
+            log_processor!(debug, "Parsed trace event: {} / {}", trace_event.trace_id, trace_event.event);
+            let _ = tx.send(trace_event); // Send to trace processor
         }
     }
 }
@@ -647,6 +727,67 @@ async fn start_stats_logger(
     info!("Stats logger shutdown complete");
 }
 
+// Trace API handlers
+async fn get_trace_handler(
+    Path(trace_id): Path<String>,
+    trace_store: Arc<trace::TraceStore>,
+) -> impl IntoResponse {
+    match trace_store.get_trace(&trace_id) {
+        Ok(events) => Json(json!({
+            "trace_id": trace_id,
+            "events": events,
+            "count": events.len()
+        })),
+        Err(e) => Json(json!({
+            "error": format!("Failed to get trace: {}", e)
+        })),
+    }
+}
+
+async fn get_timeline_handler(
+    Path(trace_id): Path<String>,
+    trace_store: Arc<trace::TraceStore>,
+) -> impl IntoResponse {
+    match trace_store.get_trace_timeline(&trace_id) {
+        Ok(timeline) => Json(json!(timeline)),
+        Err(e) => Json(json!({
+            "error": format!("Failed to get timeline: {}", e)
+        })),
+    }
+}
+
+#[derive(Deserialize)]
+struct ListTracesQuery {
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+    source: Option<String>,
+}
+
+async fn list_traces_handler(
+    Query(params): Query<ListTracesQuery>,
+    trace_store: Arc<trace::TraceStore>,
+) -> impl IntoResponse {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+
+    let start_ms = params.start_ms.unwrap_or(now_ms - 3600000); // Default: last hour
+    let end_ms = params.end_ms.unwrap_or(now_ms);
+
+    match trace_store.get_traces_in_range(start_ms, end_ms, params.source.as_deref()) {
+        Ok(trace_ids) => Json(json!({
+            "trace_ids": trace_ids,
+            "count": trace_ids.len(),
+            "start_ms": start_ms,
+            "end_ms": end_ms
+        })),
+        Err(e) => Json(json!({
+            "error": format!("Failed to list traces: {}", e)
+        })),
+    }
+}
+
 #[allow(clippy::cognitive_complexity)]
 async fn start_http_server(
     ws_tx: flume::Sender<ServerMessage>,
@@ -655,14 +796,30 @@ async fn start_http_server(
     server_config: ServerConfig,
     mut shutdown_rx: broadcast::Receiver<()>,
     _completion_tx: tokio::sync::mpsc::Sender<()>, // Dropped when task completes for coordination
+    trace_store: Option<Arc<trace::TraceStore>>,
 ) {
     log_http!(info, "HTTP server starting on {}:{}", http_config.bind_ip, http_config.port);
 
     let http_tx = ws_tx.clone();
-    let app = Router::new()
+
+    // Build router with optional trace API endpoints
+    let mut app = Router::new()
         .route("/status", get(move |query| status_handler(query, server_config.clone(), Some(http_tx.clone()))))
-        .route("/ws", get(move |upgrade| websocket_handler(upgrade, ws_tx, websocket_config)))
-        .layer(CorsLayer::permissive());
+        .route("/ws", get(move |upgrade| websocket_handler(upgrade, ws_tx, websocket_config)));
+
+    // Add trace API routes if trace store is available
+    if let Some(store) = trace_store {
+        let store1 = store.clone();
+        let store2 = store.clone();
+        let store3 = store.clone();
+
+        app = app
+            .route("/api/trace/:trace_id", get(move |path| get_trace_handler(path, store1.clone())))
+            .route("/api/trace/:trace_id/timeline", get(move |path| get_timeline_handler(path, store2.clone())))
+            .route("/api/traces", get(move |query| list_traces_handler(query, store3.clone())));
+    }
+
+    let app = app.layer(CorsLayer::permissive());
 
     let bind_addr = format!("{}:{}", http_config.bind_ip, http_config.port);
     let listener = match TcpListener::bind(&bind_addr).await {

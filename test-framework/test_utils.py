@@ -205,6 +205,25 @@ class MessageSender:
         return sent, duration
 
     @staticmethod
+    def send_udp_raw(raw_message: str, host: str = "127.0.0.1", port: int = 3001) -> Tuple[int, float]:
+        """Send a raw string message via UDP, returns (sent_count, duration)"""
+        sent = 0
+        start = time.time()
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+        try:
+            sock.sendto(raw_message.encode(), (host, port))
+            sent = 1
+        except Exception as e:
+            print(f"  UDP raw send error: {e}")
+        finally:
+            sock.close()
+
+        duration = time.time() - start
+        return sent, duration
+
+    @staticmethod
     def send_http(messages: List[TestMessage], base_url: str = "http://127.0.0.1:3000") -> Tuple[int, float]:
         """Send messages via HTTP, returns (sent_count, duration)"""
         sent = 0
