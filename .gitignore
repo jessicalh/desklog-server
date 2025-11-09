@@ -28,6 +28,10 @@ venv/
 /test-framework/test_framework_logs.db-journal
 /test-framework/framework.log
 /test-framework/test_run.log
+/test-framework/test_results.json
+/test-framework/test_report.html
+/test-framework/test_run_output.log
+/test-framework/flask_output.log
 
 # IDE
 .vscode/
